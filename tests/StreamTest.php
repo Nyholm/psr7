@@ -46,6 +46,33 @@ class StreamTest extends TestCase
         $this->assertSame('Hello', $stream->getContents());
     }
 
+    /**
+     * @dataProvider provideStringContentSizes
+     */
+    public function testSeekToEndOfStringContent(int $size)
+    {
+        $content = \str_repeat('a', $size);
+        $stream = Stream::create($content);
+
+        $stream->seek(0, \SEEK_END);
+        $this->assertSame($size, $stream->tell());
+        $this->assertSame('', $stream->getContents());
+
+        $stream->write('b');
+        $stream->rewind();
+        $this->assertSame($content . 'b', $stream->getContents());
+
+        $stream->seek(-1, \SEEK_END);
+        $this->assertSame('b', $stream->getContents());
+        $this->assertTrue($stream->eof());
+    }
+
+    public function provideStringContentSizes(): iterable
+    {
+        yield 'small' => [10];
+        yield 'large' => [250000];
+    }
+
     public function testStreamClosesHandleOnDestruct()
     {
         $handle = \fopen('php://temp', 'r');

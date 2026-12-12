@@ -359,7 +359,7 @@ class Stream implements StreamInterface
                     $this->position = $offset;
                 } elseif (\SEEK_CUR === $whence && 0 <= $offset) {
                     $this->position += $offset;
-                } elseif (\SEEK_END === $whence && (0 > $offset && 0 <= $offset = \strlen($this->data) + $offset)) {
+                } elseif (\SEEK_END === $whence && (0 >= $offset && 0 <= $offset = \strlen($this->data) + $offset)) {
                     $this->position = $offset;
                 } else {
                     return false;
