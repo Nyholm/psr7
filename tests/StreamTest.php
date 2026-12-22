@@ -83,6 +83,48 @@ class StreamTest extends TestCase
         $this->assertEquals('', $stream->getContents());
     }
 
+    /**
+     * @requires PHP 8.1
+     */
+    public function testGetContentsHandlesReadErrorsAfterSuspension()
+    {
+        $stream = $this->createTestStream(static function () {
+            \Fiber::suspend();
+            @\trigger_error('Read failed', \E_USER_WARNING);
+        });
+
+        $fiber = new \Fiber([$stream, 'getContents']);
+        $fiber->start();
+        @\trigger_error('Unrelated warning', \E_USER_WARNING);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unable to read stream contents: Read failed');
+        $fiber->resume();
+    }
+
+    /**
+     * @requires PHP 8.1
+     */
+    public function testGetContentsForwardsErrorsFromAnotherFiber()
+    {
+        $stream = $this->createTestStream(static function () {
+            (new \Fiber('trigger_error'))->start('Unrelated warning', \E_USER_WARNING);
+
+            return '';
+        });
+
+        $warning = null;
+        \set_error_handler(static function ($type, $message) use (&$warning) {
+            $warning = $message;
+        });
+        try {
+            $this->assertSame('', $stream->getContents());
+            $this->assertSame('Unrelated warning', $warning);
+        } finally {
+            \restore_error_handler();
+        }
+    }
+
     public function testChecksEof()
     {
         $handle = \fopen('php://temp', 'w+');
@@ -206,22 +248,40 @@ class StreamTest extends TestCase
 
     public function testUnseekableStreamWrapper()
     {
+        $this->assertFalse($this->createTestStream()->isSeekable());
+    }
+
+    private function createTestStream(?callable $read = null): StreamInterface
+    {
         \stream_wrapper_register('nyholm-psr7-test', TestStreamWrapper::class);
         $handle = \fopen('nyholm-psr7-test://', 'r');
         \stream_wrapper_unregister('nyholm-psr7-test');
 
         $stream = Stream::create($handle);
-        $this->assertFalse($stream->isSeekable());
+        $stream->getMetadata('wrapper_data')->read = $read;
+
+        return $stream;
     }
 }
 
 class TestStreamWrapper
 {
     public $context;
+    public $read;
 
     public function stream_open()
     {
         return true;
+    }
+
+    public function stream_read()
+    {
+        return ($this->read)();
+    }
+
+    public function stream_stat()
+    {
+        return [];
     }
 
     public function stream_seek(int $offset, int $whence = \SEEK_SET)
