@@ -260,10 +260,23 @@ class Stream implements StreamInterface
             throw new \RuntimeException('Stream is detached');
         }
 
+        /** @var \RuntimeException|null $exception */
         $exception = null;
+        $previous = null;
 
-        \set_error_handler(static function ($type, $message) use (&$exception) {
-            throw $exception = new \RuntimeException('Unable to read stream contents: ' . $message);
+        $previous = \set_error_handler(static function ($type, $message) use (&$exception, &$previous) {
+            // The error can come from another fiber, whose backtrace also includes the code that resumed it.
+            foreach (\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+                if ('Fiber' === ($frame['class'] ?? null)) {
+                    break;
+                }
+
+                if ('stream_get_contents' === $frame['function'] && __FILE__ === ($frame['file'] ?? null)) {
+                    throw $exception = new \RuntimeException('Unable to read stream contents: ' . $message);
+                }
+            }
+
+            return $previous ? $previous(...\func_get_args()) : false;
         });
 
         try {
