@@ -35,21 +35,8 @@ class Stream implements StreamInterface
     /** @var int|null */
     private $size;
 
-    /** @var array Hash of readable and writable stream types */
-    private const READ_WRITE_HASH = [
-        'read' => [
-            'r' => true, 'w+' => true, 'r+' => true, 'x+' => true, 'c+' => true,
-            'rb' => true, 'w+b' => true, 'r+b' => true, 'x+b' => true,
-            'c+b' => true, 'rt' => true, 'w+t' => true, 'r+t' => true,
-            'x+t' => true, 'c+t' => true, 'a+' => true,
-        ],
-        'write' => [
-            'w' => true, 'w+' => true, 'rw' => true, 'r+' => true, 'x+' => true,
-            'c+' => true, 'wb' => true, 'w+b' => true, 'r+b' => true,
-            'x+b' => true, 'c+b' => true, 'w+t' => true, 'r+t' => true,
-            'x+t' => true, 'c+t' => true, 'a' => true, 'a+' => true,
-        ],
-    ];
+    /** @var array First letters of the fopen() modes that always allow writing */
+    private const WRITABLE_MODES = ['w' => true, 'a' => true, 'x' => true, 'c' => true];
 
     /**
      * @param resource $body
@@ -63,8 +50,19 @@ class Stream implements StreamInterface
         $this->stream = $body;
         $meta = \stream_get_meta_data($this->stream);
         $this->seekable = $meta['seekable'] && 0 === \fseek($this->stream, 0, \SEEK_CUR);
-        $this->readable = isset(self::READ_WRITE_HASH['read'][$meta['mode']]);
-        $this->writable = isset(self::READ_WRITE_HASH['write'][$meta['mode']]);
+
+        // As in fopen(), the first letter and a "+" decide the access. Other flags may come in any order.
+        $mode = $meta['mode'];
+        $first = $mode[0] ?? '';
+        if ('r' === $first) {
+            $this->readable = true;
+            $this->writable = false !== \strpos($mode, '+');
+        } elseif (isset(self::WRITABLE_MODES[$first])) {
+            $this->readable = false !== \strpos($mode, '+');
+            $this->writable = true;
+        } else {
+            $this->readable = $this->writable = false;
+        }
     }
 
     /**

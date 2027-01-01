@@ -213,6 +213,70 @@ class StreamTest extends TestCase
         $stream = Stream::create($handle);
         $this->assertFalse($stream->isSeekable());
     }
+
+    /**
+     * @dataProvider fileModes
+     */
+    public function testFileModes(string $mode, bool $readable, bool $writable)
+    {
+        $filename = \tempnam(\sys_get_temp_dir(), 'nyholm-psr7');
+        if ('x' === $mode[0]) {
+            // This mode only opens files that do not exist yet
+            \unlink($filename);
+        }
+
+        $handle = null;
+        try {
+            $handle = \fopen($filename, $mode);
+            $stream = Stream::create($handle);
+
+            $this->assertSame($readable, $stream->isReadable());
+            $this->assertSame($writable, $stream->isWritable());
+        } finally {
+            // Windows cannot remove a file that is still open
+            if (\is_resource($handle)) {
+                \fclose($handle);
+            }
+            if (\file_exists($filename)) {
+                \unlink($filename);
+            }
+        }
+    }
+
+    public function fileModes()
+    {
+        foreach (['r', 'w', 'a', 'x', 'c'] as $mode) {
+            foreach (['', 'b', 't', 'e', 'be', 'eb'] as $flags) {
+                yield $mode . $flags => [$mode . $flags, 'r' === $mode, 'r' !== $mode];
+            }
+
+            foreach (['+', '+b', 'b+', '+t', 't+', '+e', 'e+', '+be', 'b+e', 'be+'] as $flags) {
+                yield $mode . $flags => [$mode . $flags, true, true];
+            }
+        }
+
+        // PHP ignores the "w" and opens the file read-only
+        yield 'rw' => ['rw', true, false];
+    }
+
+    /**
+     * PHP gives these streams a mode of its own, like "w+b" or "a+b".
+     *
+     * @dataProvider memoryModes
+     */
+    public function testMemoryModes(string $mode)
+    {
+        $stream = Stream::create(\fopen('php://memory', $mode));
+
+        $this->assertTrue($stream->isReadable());
+        $this->assertTrue($stream->isWritable());
+        $stream->close();
+    }
+
+    public function memoryModes()
+    {
+        return [['r+'], ['rw'], ['w'], ['w+'], ['a'], ['a+']];
+    }
 }
 
 class TestStreamWrapper
